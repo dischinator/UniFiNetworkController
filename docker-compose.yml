@@ -1,0 +1,80 @@
+# UniFi Network Application + MongoDB für Portainer (Podman, rootful)
+# GUI über Traefik: https://${UNIFI_HOST}
+# Geräte-Ports (Inform, STUN, Discovery) direkt am Host.
+#
+# Env-Variablen in Portainer setzen (siehe stack.env.example).
+
+services:
+  unifi-db:
+    # Major-Version fest pinnen! MongoDB unterstützt keine automatischen Major-Upgrades.
+    # UniFi >= 9.0 unterstützt MongoDB 3.6 bis 8.0. MongoDB >= 5.0 braucht eine CPU mit AVX (auf dem Host: grep -o avx /proc/cpuinfo).
+    image: docker.io/library/mongo:8.0
+    container_name: unifi-db
+    restart: unless-stopped
+    environment:
+      - MONGO_INITDB_ROOT_USERNAME=${MONGO_ROOT_USER:-root}
+      - MONGO_INITDB_ROOT_PASSWORD=${MONGO_ROOT_PASS:?MONGO_ROOT_PASS fehlt}
+      - MONGO_USER=${MONGO_USER:-unifi}
+      - MONGO_PASS=${MONGO_PASS:?MONGO_PASS fehlt}
+      - MONGO_DBNAME=${MONGO_DBNAME:-unifi}
+      - MONGO_AUTHSOURCE=admin
+    volumes:
+      - ${UNIFI_BASE_DIR:-/opt/unifi}/mongo-db:/data/db
+      - ${UNIFI_BASE_DIR:-/opt/unifi}/init-mongo.sh:/docker-entrypoint-initdb.d/init-mongo.sh:ro
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+    networks:
+      - unifi-internal
+
+  unifi-network-application:
+    image: lscr.io/linuxserver/unifi-network-application:10.6.109
+    container_name: unifi-network-application
+    restart: unless-stopped
+    depends_on:
+      unifi-db:
+        condition: service_healthy
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - TZ=${TZ:-Europe/Berlin}
+      - MONGO_USER=${MONGO_USER:-unifi}
+      - MONGO_PASS=${MONGO_PASS:?MONGO_PASS fehlt}
+      - MONGO_HOST=unifi-db
+      - MONGO_PORT=27017
+      - MONGO_DBNAME=${MONGO_DBNAME:-unifi}
+      - MONGO_AUTHSOURCE=admin
+      - MEM_LIMIT=1024
+      - MEM_STARTUP=1024
+    volumes:
+      - ${UNIFI_BASE_DIR:-/opt/unifi}/config:/config
+    ports:
+      - "8080:8080"        # Device Inform (Pflicht)
+      - "3478:3478/udp"    # STUN (Pflicht)
+      - "10001:10001/udp"  # AP Discovery
+      - "6789:6789"        # Mobile Speedtest (optional)
+      - "5514:5514/udp"    # Remote Syslog (optional)
+      # 8443 (GUI) wird NICHT veröffentlicht -> nur über Traefik
+    networks:
+      - unifi-internal
+      - traefik_default
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=traefik_default
+      - traefik.http.routers.unifi.rule=Host(`${UNIFI_HOST:?UNIFI_HOST fehlt}`)
+      - traefik.http.routers.unifi.entrypoints=websecure
+      - traefik.http.routers.unifi.tls=true
+      - traefik.http.routers.unifi.service=unifi
+      - traefik.http.services.unifi.loadbalancer.server.port=8443
+      - traefik.http.services.unifi.loadbalancer.server.scheme=https
+      # UniFi nutzt intern ein selbstsigniertes Zertifikat -> siehe traefik/unifi-transport.yml
+      - traefik.http.services.unifi.loadbalancer.serverstransport=unifi-insecure@file
+
+networks:
+  unifi-internal:
+    internal: true   # nur UniFi <-> Mongo, kein Internet, keine Host-Ports
+  traefik_default:
+    external: true

@@ -1,0 +1,21 @@
+# Secrets / echte Env-Dateien (nur stack.env.example wird versioniert)
+.env
+*.env
+!stack.env.example
+stack.env
+
+# Laufzeitdaten, falls lokal angelegt
+config/
+mongo-db/
+data/
+
+# UniFi-Backups enthalten Zugangsdaten und dürfen nicht ins Repo
+*.unf
+
+# Claude Code lokale Einstellungen
+.claude/settings.local.json
+
+# macOS / Editor
+.DS_Store
+.vscode/
+*.swp

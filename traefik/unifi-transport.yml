@@ -1,0 +1,7 @@
+# Dynamic Config für den Traefik File-Provider.
+# In das Verzeichnis legen, das Traefik per --providers.file.directory überwacht.
+# Nötig, weil UniFi auf 8443 ein selbstsigniertes Zertifikat ausliefert.
+http:
+  serversTransports:
+    unifi-insecure:
+      insecureSkipVerify: true
