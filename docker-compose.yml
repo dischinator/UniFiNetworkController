@@ -11,6 +11,12 @@ services:
     image: docker.io/library/mongo:8.0
     container_name: unifi-db
     restart: unless-stopped
+    # CPU/RAM sparen: FTDC-Diagnosedaten aus, WiredTiger-Cache klein (UniFi-DB ist winzig)
+    command:
+      - mongod
+      - --wiredTigerCacheSizeGB=0.25
+      - --setParameter
+      - diagnosticDataCollectionEnabled=false
     environment:
       - MONGO_INITDB_ROOT_USERNAME=${MONGO_ROOT_USER:-root}
       - MONGO_INITDB_ROOT_PASSWORD=${MONGO_ROOT_PASS:?MONGO_ROOT_PASS fehlt}
@@ -21,12 +27,13 @@ services:
     volumes:
       - ${UNIFI_BASE_DIR:-/opt/unifi}/mongo-db:/data/db
       - ${UNIFI_BASE_DIR:-/opt/unifi}/init-mongo.sh:/docker-entrypoint-initdb.d/init-mongo.sh:ro
+    # mongosh ist eine Node-App -> jeder Check kostet spürbar CPU, daher selten prüfen
     healthcheck:
-      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
-      interval: 15s
-      timeout: 10s
-      retries: 10
-      start_period: 30s
+      test: ["CMD", "mongosh", "--quiet", "--norc", "--eval", "db.adminCommand('ping').ok"]
+      interval: 1m
+      timeout: 15s
+      retries: 3
+      start_period: 60s
     networks:
       - unifi-internal
 
